@@ -65,6 +65,33 @@ CATEGORIES = [
 IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
+# 模組三：補充資料類別
+SUPPLEMENT_CATEGORIES = ["賽程表", "公告公文", "活動花絮照片", "臨時插圖", "其他"]
+SUPPLEMENTS_DIR = Path(__file__).parent / "supplements"
+
+# 模組三：各季專屬主題色（僅套用在編輯後台，公開投稿頁維持固定的秋日紅楓風格）
+SEASON_THEMES = {
+    "春季號": {"label": "嫩綠活力", "primary": "#4C8C4A", "secondary": "#6FA85C",
+               "accent": "#A9D18E", "bg": "#F5FAF2", "text": "#25361F"},
+    "夏季號": {"label": "海洋晴空藍", "primary": "#0E7FBF", "secondary": "#2E6E8E",
+               "accent": "#7FD1E8", "bg": "#F0FAFE", "text": "#173A4A"},
+    "秋季號": {"label": "秋風紅楓葉", "primary": "#BA181B", "secondary": "#9E2A2B",
+               "accent": "#D4A373", "bg": "#FAF8F5", "text": "#2B231F"},
+    "冬季號": {"label": "冷冽銀白", "primary": "#5B6B73", "secondary": "#48555C",
+               "accent": "#C8D0D4", "bg": "#F7F9FA", "text": "#2E3538"},
+}
+
+
+def season_theme_css(season: str) -> str:
+    """回傳覆寫 --maple-red-1 等 5 個 CSS 變數的 <style> 區塊，套用當季主題色。"""
+    t = SEASON_THEMES.get(season, SEASON_THEMES["秋季號"])
+    return (
+        "<style>:root {"
+        f"--maple-red-1:{t['primary']};--maple-red-2:{t['secondary']};"
+        f"--amber-gold:{t['accent']};--parchment:{t['bg']};--walnut:{t['text']};"
+        "}</style>"
+    )
+
 
 # --------------------------------------------------------------------------- #
 # 頁面設定與主題樣式（秋日紅楓風格）
@@ -363,6 +390,22 @@ def list_submissions() -> list[dict]:
         meta["_dir"] = str(meta_path.parent)
         results.append(meta)
     results.sort(key=lambda m: m.get("submitted_at", ""), reverse=True)
+    return results
+
+
+def list_supplements() -> list[dict]:
+    """掃描 supplements 目錄，回傳所有補充資料 metadata（含資料夾路徑）。"""
+    results: list[dict] = []
+    if not SUPPLEMENTS_DIR.exists():
+        return results
+    for meta_path in sorted(SUPPLEMENTS_DIR.glob("*/*/metadata.json")):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        meta["_dir"] = str(meta_path.parent)
+        results.append(meta)
+    results.sort(key=lambda m: m.get("uploaded_at", ""), reverse=True)
     return results
 
 
@@ -997,6 +1040,195 @@ def render_ai_review_panel() -> None:
         st.caption("尚未設定投稿通知信（secrets 的 `[email]`），暫時無法寄送定稿信。")
 
 
+def _current_issue() -> tuple[int, str]:
+    """回傳編輯部目前作業中的期別；優先讀 Google Sheets，退回本次瀏覽的 session_state。"""
+    year, season = storage.get_current_issue() if storage.is_enabled() else (None, None)
+    if year is None:
+        year = st.session_state.get("issue_year", datetime.now().year)
+    if season is None or season not in SEASONS:
+        season = st.session_state.get("issue_season", "秋季號")
+    return int(year), season
+
+
+def render_issue_settings_panel() -> None:
+    st.subheader("🗓️ 期刊期別與補充資料")
+    st.caption(
+        "設定編輯部目前製作中的期別（後台介面會套用當季主題色），"
+        "並上傳賽程表、公告公文、活動花絮照片、臨時插圖等——這些不會出現在讀者投稿表單。"
+    )
+
+    cur_year, cur_season = _current_issue()
+
+    st.markdown("##### 本期期別")
+    col1, col2 = st.columns([1, 1.4])
+    with col1:
+        year = st.number_input("西元年份", min_value=2000, max_value=2100, value=cur_year, step=1)
+    with col2:
+        season = st.radio("刊物季別", SEASONS, index=SEASONS.index(cur_season), horizontal=True)
+
+    theme = SEASON_THEMES[season]
+    st.markdown(
+        f'<div class="mp-card" style="border-color:{theme["accent"]};">'
+        f"當季主題色預覽：<b>{theme['label']}</b>　"
+        f'<span style="display:inline-block;width:16px;height:16px;border-radius:50%;'
+        f'background:{theme["primary"]};vertical-align:middle;margin:0 3px;"></span>'
+        f'<span style="display:inline-block;width:16px;height:16px;border-radius:50%;'
+        f'background:{theme["secondary"]};vertical-align:middle;margin:0 3px;"></span>'
+        f'<span style="display:inline-block;width:16px;height:16px;border-radius:50%;'
+        f'background:{theme["accent"]};vertical-align:middle;margin:0 3px;"></span>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    if st.button("💾 設為本期作業期別"):
+        st.session_state["issue_year"] = int(year)
+        st.session_state["issue_season"] = season
+        if storage.is_enabled():
+            ok = storage.set_current_issue(int(year), season)
+            st.success("已儲存（已同步 Google Sheets，全體編輯共用）" if ok else "已儲存在本機（Sheets 同步失敗，僅本次瀏覽有效）")
+        else:
+            st.success("已儲存（未設定 Google Sheets，僅本次瀏覽有效，重新整理會還原）")
+        st.rerun()
+
+    st.divider()
+
+    st.markdown("##### 📎 上傳補充資料")
+    drive_on = gdrive.is_enabled()
+    google_on = storage.is_enabled()
+    with st.form("supplement_upload_form", clear_on_submit=True):
+        sc1, sc2 = st.columns([1, 1.4])
+        with sc1:
+            sup_year = st.number_input("所屬年份", min_value=2000, max_value=2100, value=int(year), step=1)
+        with sc2:
+            sup_season = st.radio("所屬季別", SEASONS, index=SEASONS.index(season), horizontal=True, key="sup_season")
+        sup_category = st.selectbox("資料類別", SUPPLEMENT_CATEGORIES)
+        sup_desc = st.text_input("說明／圖說（選填）", placeholder="例：2026 秋季賽 A 組對戰表")
+        sup_files = st.file_uploader(
+            "選擇檔案（可多個，PDF／DOCX／PNG／JPG／JPEG）",
+            type=["pdf", "docx", "png", "jpg", "jpeg"],
+            accept_multiple_files=True,
+        )
+        submit_supplement = st.form_submit_button("⬆️ 上傳補充資料")
+
+    if submit_supplement:
+        if not sup_files:
+            st.error("請至少選擇一個檔案。")
+        else:
+            with st.spinner("正在上傳補充資料…"):
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                uploaded_at = datetime.now().isoformat(timespec="seconds")
+                local_dir = (
+                    SUPPLEMENTS_DIR
+                    / season_folder(int(sup_year), sup_season)
+                    / f"{timestamp}_{slugify(sup_category)}"
+                )
+                local_dir.mkdir(parents=True, exist_ok=True)
+
+                drive_subfolder = f"【期刊補充資料】{int(sup_year)}{sup_season}"
+
+                saved = 0
+                for f in sup_files:
+                    data = f.getvalue()
+                    (local_dir / f.name).write_bytes(data)
+                    drive_url = ""
+                    if drive_on:
+                        up = gdrive.upload_files(
+                            drive_subfolder,
+                            [{
+                                "filename": f"{sup_category}_{timestamp}_{f.name}",
+                                "data": data,
+                                "mime": f.type or "application/octet-stream",
+                            }],
+                        )
+                        if up and up.get("files"):
+                            drive_url = up["files"][0].get("url", "")
+                    record = {
+                        "uploaded_at": uploaded_at,
+                        "year": int(sup_year),
+                        "season": sup_season,
+                        "category": sup_category,
+                        "filename": f.name,
+                        "description": sup_desc.strip(),
+                        "drive_url": drive_url,
+                        "folder": str(local_dir.relative_to(SUPPLEMENTS_DIR.parent)),
+                    }
+                    (local_dir / f"{Path(f.name).stem}.metadata.json").write_text(
+                        json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
+                    if google_on:
+                        storage.append_supplement(record)
+                    saved += 1
+
+                # 資料夾層級也留一份彙整 metadata，方便本機備援讀取
+                (local_dir / "metadata.json").write_text(
+                    json.dumps(
+                        {
+                            "uploaded_at": uploaded_at, "year": int(sup_year), "season": sup_season,
+                            "category": sup_category, "description": sup_desc.strip(),
+                            "filenames": [f.name for f in sup_files],
+                            "folder": str(local_dir.relative_to(SUPPLEMENTS_DIR.parent)),
+                        },
+                        ensure_ascii=False, indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+            st.success(f"已上傳 {saved} 個檔案" + ("，並同步 Google Drive／Sheets" if drive_on or google_on else "（僅存本機）"))
+            st.rerun()
+
+    st.divider()
+    st.markdown("##### 📚 已上傳的補充資料")
+
+    if google_on:
+        supplements = storage.read_supplements()
+        src = "Google Sheets"
+    else:
+        supplements = list_supplements()
+        src = "本機 supplements/ 資料夾"
+    st.caption(f"資料來源：{src}")
+
+    fcol1, fcol2 = st.columns(2)
+    with fcol1:
+        years_avail = sorted({str(s.get("year")) for s in supplements if s.get("year") not in (None, "")}, reverse=True)
+        year_filter = st.selectbox("依年份篩選", ["全部"] + years_avail, key="sup_year_filter")
+    with fcol2:
+        season_filter = st.selectbox("依季別篩選", ["全部"] + SEASONS, key="sup_season_filter")
+
+    filtered_sup = supplements
+    if year_filter != "全部":
+        filtered_sup = [s for s in filtered_sup if str(s.get("year")) == year_filter]
+    if season_filter != "全部":
+        filtered_sup = [s for s in filtered_sup if s.get("season") == season_filter]
+
+    if not filtered_sup:
+        st.info("目前沒有符合條件的補充資料。")
+        return
+
+    st.dataframe(
+        [
+            {
+                "上傳時間": s.get("uploaded_at", ""),
+                "期別": f"{s.get('year')} {s.get('season')}",
+                "類別": s.get("category", ""),
+                "檔名": s.get("filename", ""),
+                "說明": s.get("description", ""),
+            }
+            for s in filtered_sup
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+    for i, s in enumerate(filtered_sup):
+        if s.get("drive_url"):
+            st.markdown(f"📎 [{s.get('filename','')}]({s['drive_url']})　— {s.get('category','')}　{s.get('description','')}")
+        elif s.get("_dir") and s.get("filename"):
+            fpath = Path(s["_dir"]) / s["filename"]
+            if fpath.exists():
+                st.download_button(
+                    f"⬇️ {s['filename']}（{s.get('category','')}）",
+                    data=fpath.read_bytes(), file_name=s["filename"], key=f"sup_dl_{i}",
+                )
+
+
 # --------------------------------------------------------------------------- #
 # 主程式
 # --------------------------------------------------------------------------- #
@@ -1007,11 +1239,17 @@ def main() -> None:
     render_admin_login()
 
     if st.session_state.get("is_admin"):
-        tab_overview, tab_ai = st.tabs(["📋 投稿總覽", "🤖 AI 校對與審稿"])
+        _, cur_season = _current_issue()
+        st.markdown(season_theme_css(cur_season), unsafe_allow_html=True)
+        tab_overview, tab_ai, tab_issue = st.tabs(
+            ["📋 投稿總覽", "🤖 AI 校對與審稿", "🗓️ 期刊期別與補充資料"]
+        )
         with tab_overview:
             render_admin_panel()
         with tab_ai:
             render_ai_review_panel()
+        with tab_issue:
+            render_issue_settings_panel()
     else:
         render_submission_form()
 

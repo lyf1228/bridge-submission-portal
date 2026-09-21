@@ -40,6 +40,21 @@ SHEET_HEADERS = [
     "已通知投稿者",
 ]
 
+# 「補充資料」分頁（模組三：賽程表／公告公文／活動花絮照片／臨時插圖）
+SUPPLEMENT_HEADERS = [
+    "上傳時間",
+    "年份",
+    "季別",
+    "類別",
+    "檔名",
+    "說明",
+    "Drive連結",
+    "本機資料夾",
+]
+
+# 「設定」分頁：只存一列，記錄目前編輯部作業中的期別
+_SETTINGS_HEADERS = ["年份", "季別"]
+
 _SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
 
@@ -64,17 +79,20 @@ def _gspread_client():
 
 
 @st.cache_resource(show_spinner=False)
-def _worksheet():
-    """開啟目標工作表，必要時補上標題列。"""
+def _spreadsheet():
     gc = _gspread_client()
     conf = st.secrets["google"]
     if conf.get("sheet_url"):
-        spreadsheet = gc.open_by_url(conf["sheet_url"])
-    elif conf.get("sheet_id"):
-        spreadsheet = gc.open_by_key(conf["sheet_id"])
-    else:
-        raise RuntimeError("secrets[google] 需要 sheet_url 或 sheet_id")
+        return gc.open_by_url(conf["sheet_url"])
+    if conf.get("sheet_id"):
+        return gc.open_by_key(conf["sheet_id"])
+    raise RuntimeError("secrets[google] 需要 sheet_url 或 sheet_id")
 
+
+@st.cache_resource(show_spinner=False)
+def _worksheet():
+    """開啟「投稿」工作表（第一分頁），必要時補上標題列。"""
+    spreadsheet = _spreadsheet()
     worksheet = spreadsheet.sheet1
     existing = worksheet.row_values(1)
     if not existing:
@@ -105,7 +123,7 @@ def _col_a1(col: int) -> str:
 # --------------------------------------------------------------------------- #
 def refresh() -> None:
     """清掉連線快取，讓下一次讀取重新連 Google。"""
-    for fn in (_gspread_client, _worksheet):
+    for fn in (_gspread_client, _spreadsheet, _worksheet, _supplements_worksheet, _settings_worksheet):
         try:
             fn.clear()
         except Exception:  # noqa: BLE001
@@ -276,4 +294,122 @@ def read_submissions() -> list[dict]:
             }
         )
     result.sort(key=lambda m: m.get("submitted_at", ""), reverse=True)
+    return result
+
+
+# --------------------------------------------------------------------------- #
+# 模組三：期刊期別設定 ＋ 補充資料
+# --------------------------------------------------------------------------- #
+@st.cache_resource(show_spinner=False)
+def _settings_worksheet():
+    """開啟（必要時建立）「設定」分頁，固定只有 1 列資料：目前作業期別。"""
+    import gspread
+
+    spreadsheet = _spreadsheet()
+    try:
+        ws = spreadsheet.worksheet("設定")
+    except gspread.exceptions.WorksheetNotFound:
+        ws = spreadsheet.add_worksheet(title="設定", rows=5, cols=2)
+        ws.append_row(_SETTINGS_HEADERS, value_input_option="USER_ENTERED")
+        ws.append_row(["", ""], value_input_option="USER_ENTERED")
+        return ws
+    if not ws.row_values(1):
+        ws.append_row(_SETTINGS_HEADERS, value_input_option="USER_ENTERED")
+    if len(ws.get_all_values()) < 2:
+        ws.append_row(["", ""], value_input_option="USER_ENTERED")
+    return ws
+
+
+def get_current_issue() -> tuple[int | None, str | None]:
+    """讀取編輯部目前作業中的期別（年份, 季別）；沒設定或讀取失敗回傳 (None, None)。"""
+    if not is_enabled():
+        return None, None
+    try:
+        ws = _settings_worksheet()
+        vals = ws.get_all_values()
+        if len(vals) >= 2 and len(vals[1]) >= 2 and vals[1][0].strip():
+            return int(vals[1][0]), vals[1][1] or None
+    except Exception:  # noqa: BLE001
+        pass
+    return None, None
+
+
+def set_current_issue(year: int, season: str) -> bool:
+    """設定編輯部目前作業中的期別，供整個團隊共用（存在 Sheets，非單一瀏覽器 session）。"""
+    try:
+        ws = _settings_worksheet()
+        ws.update(range_name="A2:B2", values=[[year, season]])
+        return True
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"儲存目前作業期別失敗：{exc}")
+        return False
+
+
+@st.cache_resource(show_spinner=False)
+def _supplements_worksheet():
+    """開啟（必要時建立）「補充資料」分頁。"""
+    import gspread
+
+    spreadsheet = _spreadsheet()
+    try:
+        ws = spreadsheet.worksheet("補充資料")
+    except gspread.exceptions.WorksheetNotFound:
+        ws = spreadsheet.add_worksheet(title="補充資料", rows=200, cols=len(SUPPLEMENT_HEADERS))
+        ws.append_row(SUPPLEMENT_HEADERS, value_input_option="USER_ENTERED")
+        return ws
+    if not ws.row_values(1):
+        ws.append_row(SUPPLEMENT_HEADERS, value_input_option="USER_ENTERED")
+    return ws
+
+
+def append_supplement(record: dict) -> bool:
+    """把一筆補充資料（賽程表／公告公文／活動花絮照片／臨時插圖）append 到「補充資料」分頁。"""
+    try:
+        ws = _supplements_worksheet()
+        ws.append_row(
+            [
+                record.get("uploaded_at", ""),
+                record.get("year", ""),
+                record.get("season", ""),
+                record.get("category", ""),
+                record.get("filename", ""),
+                record.get("description", ""),
+                record.get("drive_url", ""),
+                record.get("folder", ""),
+            ],
+            value_input_option="USER_ENTERED",
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"寫入補充資料到 Google Sheets 失敗（本機仍有備份）：{exc}")
+        return False
+
+
+def read_supplements() -> list[dict]:
+    """讀回所有補充資料紀錄。"""
+    try:
+        ws = _supplements_worksheet()
+        rows = ws.get_all_records(expected_headers=SUPPLEMENT_HEADERS)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"讀取補充資料失敗：{exc}")
+        return []
+
+    result: list[dict] = []
+    for r in rows:
+        if not any(str(v).strip() for v in r.values()):
+            continue
+        result.append(
+            {
+                "uploaded_at": str(r.get("上傳時間", "")),
+                "year": r.get("年份", ""),
+                "season": str(r.get("季別", "")),
+                "category": str(r.get("類別", "")),
+                "filename": str(r.get("檔名", "")),
+                "description": str(r.get("說明", "")),
+                "drive_url": str(r.get("Drive連結", "")),
+                "folder": str(r.get("本機資料夾", "")),
+                "_source": "sheet",
+            }
+        )
+    result.sort(key=lambda m: m.get("uploaded_at", ""), reverse=True)
     return result

@@ -1,5 +1,6 @@
-# 投稿資料（含讀者個資與原始檔），不進版控
+# 投稿資料與補充資料（含讀者個資與原始檔），不進版控
 submissions/
+supplements/
 
 # Streamlit secrets（服務帳戶金鑰！）— 只保留範例檔
 .streamlit/secrets.toml
