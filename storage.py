@@ -52,8 +52,8 @@ SUPPLEMENT_HEADERS = [
     "本機資料夾",
 ]
 
-# 「設定」分頁：只存一列，記錄目前編輯部作業中的期別
-_SETTINGS_HEADERS = ["年份", "季別"]
+# 「設定」分頁：只存一列，記錄目前編輯部作業中的期別 ＋ 模組四最近一次產生的 Google 文件
+_SETTINGS_HEADERS = ["年份", "季別", "文件ID", "文件連結"]
 
 _SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
@@ -309,14 +309,26 @@ def _settings_worksheet():
     try:
         ws = spreadsheet.worksheet("設定")
     except gspread.exceptions.WorksheetNotFound:
-        ws = spreadsheet.add_worksheet(title="設定", rows=5, cols=2)
+        ws = spreadsheet.add_worksheet(title="設定", rows=5, cols=len(_SETTINGS_HEADERS))
         ws.append_row(_SETTINGS_HEADERS, value_input_option="USER_ENTERED")
-        ws.append_row(["", ""], value_input_option="USER_ENTERED")
+        ws.append_row(["", "", "", ""], value_input_option="USER_ENTERED")
         return ws
-    if not ws.row_values(1):
+    existing = ws.row_values(1)
+    if not existing:
+        if ws.col_count < len(_SETTINGS_HEADERS):
+            ws.resize(cols=len(_SETTINGS_HEADERS))
         ws.append_row(_SETTINGS_HEADERS, value_input_option="USER_ENTERED")
+    elif existing != _SETTINGS_HEADERS and existing == _SETTINGS_HEADERS[: len(existing)]:
+        missing = _SETTINGS_HEADERS[len(existing) :]
+        start_col = len(existing) + 1
+        if ws.col_count < start_col + len(missing) - 1:
+            ws.resize(cols=start_col + len(missing) - 1)
+        ws.update(
+            range_name=f"{_col_a1(start_col)}1:{_col_a1(start_col + len(missing) - 1)}1",
+            values=[missing],
+        )
     if len(ws.get_all_values()) < 2:
-        ws.append_row(["", ""], value_input_option="USER_ENTERED")
+        ws.append_row([""] * len(_SETTINGS_HEADERS), value_input_option="USER_ENTERED")
     return ws
 
 
@@ -342,6 +354,31 @@ def set_current_issue(year: int, season: str) -> bool:
         return True
     except Exception as exc:  # noqa: BLE001
         st.warning(f"儲存目前作業期別失敗：{exc}")
+        return False
+
+
+def get_current_doc() -> tuple[str | None, str | None]:
+    """讀取模組四最近一次產生的 Google 文件（doc_id, doc_url）。"""
+    if not is_enabled():
+        return None, None
+    try:
+        ws = _settings_worksheet()
+        vals = ws.get_all_values()
+        if len(vals) >= 2 and len(vals[1]) >= 4 and vals[1][2].strip():
+            return vals[1][2], vals[1][3]
+    except Exception:  # noqa: BLE001
+        pass
+    return None, None
+
+
+def set_current_doc(doc_id: str, doc_url: str) -> bool:
+    """記錄模組四最近一次產生的 Google 文件，方便重新整理後還找得到。"""
+    try:
+        ws = _settings_worksheet()
+        ws.update(range_name="C2:D2", values=[[doc_id, doc_url]])
+        return True
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"儲存文件連結失敗：{exc}")
         return False
 
 

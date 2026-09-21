@@ -48,9 +48,9 @@ def status_text() -> str:
     return "已設定（Apps Script Web App）" if _conf() else "未設定"
 
 
-def _post(payload: dict) -> dict:
+def _post(payload: dict, timeout: int = _TIMEOUT) -> dict:
     c = _conf()
-    resp = requests.post(c["webapp_url"], json=payload, timeout=_TIMEOUT)
+    resp = requests.post(c["webapp_url"], json=payload, timeout=timeout)
     resp.raise_for_status()
     return resp.json()
 
@@ -87,4 +87,44 @@ def upload_files(subfolder: str, files: list[dict]) -> dict | None:
         return out if out["files"] else None
     except Exception as exc:  # noqa: BLE001
         st.warning(f"上傳 Google Drive 失敗（本機仍有完整備份）：{exc}")
+        return None
+
+
+def create_issue_doc(payload: dict) -> dict | None:
+    """
+    模組四：請 Apps Script 建立一份本期 Google 文件（封面/目錄/內文分節/雙欄/圖片）。
+    payload 不含 token（這裡補上），結構見 apps_script.gs 的 `_createIssueDoc` 註解。
+    回傳 {"docId","docUrl","columnStatus","columnError"}；失敗回傳 None。
+    """
+    c = _conf()
+    if not c:
+        return None
+    try:
+        resp = _post({**payload, "token": c["token"], "action": "create_doc"}, timeout=300)
+        if not resp.get("ok"):
+            st.warning(f"產生 Google 文件失敗：{resp.get('error')}")
+            return None
+        return resp
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"產生 Google 文件失敗：{exc}")
+        return None
+
+
+def export_doc_pdf(doc_id: str) -> dict | None:
+    """把已產生的 Google 文件匯出成 PDF bytes。回傳 {"filename","mime","data"}；失敗回傳 None。"""
+    c = _conf()
+    if not c:
+        return None
+    try:
+        resp = _post({"token": c["token"], "action": "export_pdf", "docId": doc_id}, timeout=300)
+        if not resp.get("ok"):
+            st.warning(f"匯出 PDF 失敗：{resp.get('error')}")
+            return None
+        return {
+            "filename": resp.get("filename", "magazine.pdf"),
+            "mime": resp.get("mimeType", "application/pdf"),
+            "data": base64.b64decode(resp["dataB64"]),
+        }
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"匯出 PDF 失敗：{exc}")
         return None

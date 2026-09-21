@@ -24,6 +24,7 @@ import streamlit as st
 from PIL import Image
 
 import gdrive
+import github_publisher
 import mailer
 import proofreader
 import storage
@@ -327,6 +328,16 @@ def drive_folder_name(name: str, title: str, prefix: str = "") -> str:
     raw = re.sub(r'[\\/:*?"<>|]', "", raw)      # Drive／作業系統禁用字元
     raw = re.sub(r"\s+", " ", raw).strip(" ＿_")
     return raw[:120] or "未命名投稿"
+
+
+def _drive_folder_id_from_url(url: str) -> str:
+    m = re.search(r"/folders/([a-zA-Z0-9_-]+)", url or "")
+    return m.group(1) if m else ""
+
+
+def _drive_file_id_from_url(url: str) -> str:
+    m = re.search(r"/file/d/([a-zA-Z0-9_-]+)", url or "")
+    return m.group(1) if m else ""
 
 
 def slugify(text: str) -> str:
@@ -750,6 +761,7 @@ def render_admin_login() -> None:
         st.sidebar.caption(f"Google Sheets：{storage.status_text()}")
         st.sidebar.caption(f"投稿通知信：{mailer.status_text()}")
         st.sidebar.caption(f"AI 校對：{proofreader.status_text()}")
+        st.sidebar.caption(f"GitHub 發布：{github_publisher.status_text()}")
         if st.sidebar.button("登出"):
             st.session_state["is_admin"] = False
             st.rerun()
@@ -1230,6 +1242,182 @@ def render_issue_settings_panel() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 模組四：一鍵生成本期文件（智慧目錄歸納 + 單／雙欄排版 + 封面封底）
+# --------------------------------------------------------------------------- #
+_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
+
+BACK_COVER_TEMPLATE = (
+    "本刊由中橋季刊編輯部彙編發行，內容版權為原作者所有，非經同意不得轉載。\n"
+    "投稿與意見信箱：見編輯部公告　｜　{year} {season}\n"
+    "Bridge Magazine Portal · Designed & Developed by LuLu"
+)
+
+
+def _gather_issue_sections(year: int, season: str) -> list[dict]:
+    """依 CATEGORIES 把本期已投稿件分節；正文優先用 AI 校對定稿，圖片用該篇 Drive 資料夾內的檔名找。"""
+    subs, _src = _load_all_submissions()
+    sections: list[dict] = []
+    for cat in CATEGORIES:
+        heading = cat.split("（")[0]
+        articles = []
+        for s in subs:
+            if str(s.get("year")) != str(year) or s.get("season") != season:
+                continue
+            if s.get("category") != cat:
+                continue
+            used_ai = s.get("ai_status") == "已完成" and bool(s.get("ai_corrected_content"))
+            body = s.get("ai_corrected_content") if used_ai else s.get("content", "")
+            folder_id = _drive_folder_id_from_url(s.get("drive_folder_url", ""))
+            images = [
+                {"folderId": folder_id, "filename": p["filename"], "caption": p.get("caption", "")}
+                for p in s.get("photos", [])
+                if folder_id and p.get("filename")
+            ]
+            articles.append({
+                "title": s.get("title", ""), "author": s.get("submitter_name", ""),
+                "body": body or "", "images": images, "used_ai": used_ai,
+            })
+        sections.append({"heading": heading, "articles": articles})
+
+    # 補充資料（模組三）：花絮照片／臨時插圖併入圖片，賽程表／公告公文併入文字條列——都放進「橋訊公告」
+    sup_source = storage.read_supplements() if storage.is_enabled() else list_supplements()
+    sups = [
+        s for s in sup_source
+        if str(s.get("year")) == str(year) and s.get("season") == season
+    ]
+    if sups:
+        announce = next((sec for sec in sections if sec["heading"] == "橋訊公告"), None)
+        if announce is not None:
+            for s in sups:
+                is_image = Path(s.get("filename", "")).suffix.lower() in _IMAGE_SUFFIXES
+                entry = {
+                    "title": f"【{s.get('category','')}】{s.get('description') or s.get('filename','')}",
+                    "author": "", "body": "", "images": [], "used_ai": False,
+                }
+                file_id = _drive_file_id_from_url(s.get("drive_url", ""))
+                if is_image and file_id:
+                    entry["images"] = [{"fileId": file_id, "caption": s.get("description", "")}]
+                elif s.get("drive_url"):
+                    entry["body"] = f"附件連結：{s['drive_url']}"
+                announce["articles"].append(entry)
+    return sections
+
+
+def render_issue_doc_panel() -> None:
+    st.subheader("📰 模組四：一鍵生成本期文件")
+    year, season = _current_issue()
+    st.caption(f"目前作業期別：**{year} {season}**（可在「期刊期別與補充資料」頁籤修改）")
+
+    if not gdrive.is_enabled():
+        st.info("此功能需要 Google Drive（secrets 的 `[drive]`）才能建立 Google 文件，尚未設定。")
+
+    columns_choice = st.radio("內文排版", ["單欄", "雙欄"], horizontal=True)
+    columns_n = 2 if columns_choice == "雙欄" else 1
+    if columns_n == 2:
+        st.caption("雙欄需要 Apps Script 專案有啟用「Google Docs API」進階服務，沒啟用時會自動退回單欄（見 README）。")
+
+    sections = _gather_issue_sections(int(year), season)
+    total_articles = sum(len(sec["articles"]) for sec in sections)
+
+    st.markdown("##### 本期收錄內容預覽")
+    if total_articles == 0:
+        st.info(f"{year} {season} 目前沒有可收錄的投稿或補充資料。")
+    else:
+        for sec in sections:
+            if not sec["articles"]:
+                continue
+            st.markdown(f"**【{sec['heading']}】**　（{len(sec['articles'])} 篇）")
+            for a in sec["articles"]:
+                mark = "　🤖已校對定稿" if a.get("used_ai") else ""
+                author = f"　— {a['author']}" if a["author"] else ""
+                st.caption(f"・{a['title']}{author}{mark}")
+
+    theme = SEASON_THEMES[season]
+    if st.button("🚀 產生本期 Google 文件", disabled=not gdrive.is_enabled() or total_articles == 0):
+        with st.spinner("正在生成 Google 文件（排版＋嵌入圖片，可能需要 1 分鐘以上）…"):
+            payload = {
+                "title": f"中橋季刊 {year}{season}",
+                "folder": f"【中橋季刊】{year}{season}",
+                "columns": columns_n,
+                "themeColor": theme["primary"],
+                "cover": {
+                    "title": "中橋季刊",
+                    "issueLabel": f"{year} {season}",
+                    "subtitle": theme["label"],
+                },
+                "sections": sections,
+                "backCover": BACK_COVER_TEMPLATE.format(year=year, season=season),
+            }
+            result = gdrive.create_issue_doc(payload)
+        if result:
+            st.session_state["issue_doc_url"] = result["docUrl"]
+            st.session_state["issue_doc_id"] = result["docId"]
+            if storage.is_enabled():
+                storage.set_current_doc(result["docId"], result["docUrl"])
+            st.success(f"已生成（{result.get('columnStatus','單欄')}）")
+            if result.get("columnError"):
+                st.caption(f"雙欄設定訊息：{result['columnError']}")
+            st.rerun()
+        else:
+            st.error("生成失敗，請確認 Google Drive 設定，以及 Apps Script 是否已部署最新版本（見 apps_script.gs）。")
+
+    doc_id = st.session_state.get("issue_doc_id") or (storage.get_current_doc()[0] if storage.is_enabled() else None)
+    doc_url = st.session_state.get("issue_doc_url") or (storage.get_current_doc()[1] if storage.is_enabled() else None)
+    if doc_url:
+        st.markdown(
+            f"📄 **[開啟本期 Google 文件（可繼續編輯，也可自行「檔案 → 下載」成 Word／PDF）]({doc_url})**"
+        )
+        st.session_state.setdefault("issue_doc_id", doc_id)
+        st.session_state.setdefault("issue_doc_url", doc_url)
+
+
+# --------------------------------------------------------------------------- #
+# 模組五：發布到 GitHub ＋ GitHub Pages 3D 翻頁電子書
+# --------------------------------------------------------------------------- #
+def render_publish_panel() -> None:
+    st.subheader("🚀 模組五：發布到 GitHub ＋ 3D 電子書")
+    year, season = _current_issue()
+
+    doc_id = st.session_state.get("issue_doc_id")
+    doc_url = st.session_state.get("issue_doc_url")
+    if not doc_id and storage.is_enabled():
+        doc_id, doc_url = storage.get_current_doc()
+
+    if not doc_id:
+        st.info("請先到「模組四：一鍵生成本期文件」產生本期 Google 文件，才能發布。")
+        return
+    st.markdown(f"本期文件：[{doc_url}]({doc_url})")
+
+    if not github_publisher.is_enabled():
+        st.info("尚未設定 GitHub（secrets 的 `[github]`），發布功能目前關閉。")
+    if not gdrive.is_enabled():
+        st.info("此功能需要 Google Drive（secrets 的 `[drive]`）把文件匯出成 PDF。")
+
+    can_publish = github_publisher.is_enabled() and gdrive.is_enabled()
+    if st.button("🚀 發布本期到 GitHub Pages", disabled=not can_publish):
+        with st.spinner("匯出 PDF、推送到 GitHub、產生 3D 翻頁電子書（可能需要 1 分鐘以上）…"):
+            pdf = gdrive.export_doc_pdf(doc_id)
+            pages_url = None
+            if pdf:
+                flipbook = github_publisher.build_flipbook_html(f"中橋季刊 {year}{season}")
+                pages_url = github_publisher.publish_issue(int(year), season, pdf["data"], flipbook)
+        if pdf and pages_url:
+            st.balloons()
+            st.success("已發布！")
+            st.markdown(f"🔗 **[開啟 3D 翻頁電子書]({pages_url})**")
+        elif not pdf:
+            st.error("匯出 PDF 失敗，請確認 Google Drive 設定與 Apps Script 版本。")
+        else:
+            st.error("發布到 GitHub 失敗，請確認 `[github]` 的 token／repo 設定。")
+
+    st.divider()
+    st.caption(
+        "要讓共同主編一起管理發行版 repo：到 GitHub 該 repo → Settings → Collaborators → "
+        "Add people → 輸入對方的 GitHub 帳號 → 送出邀請。"
+    )
+
+
+# --------------------------------------------------------------------------- #
 # 主程式
 # --------------------------------------------------------------------------- #
 def main() -> None:
@@ -1241,8 +1429,9 @@ def main() -> None:
     if st.session_state.get("is_admin"):
         _, cur_season = _current_issue()
         st.markdown(season_theme_css(cur_season), unsafe_allow_html=True)
-        tab_overview, tab_ai, tab_issue = st.tabs(
-            ["📋 投稿總覽", "🤖 AI 校對與審稿", "🗓️ 期刊期別與補充資料"]
+        tab_overview, tab_ai, tab_issue, tab_doc, tab_publish = st.tabs(
+            ["📋 投稿總覽", "🤖 AI 校對與審稿", "🗓️ 期刊期別與補充資料",
+             "📰 生成本期文件", "🚀 發布電子書"]
         )
         with tab_overview:
             render_admin_panel()
@@ -1250,6 +1439,10 @@ def main() -> None:
             render_ai_review_panel()
         with tab_issue:
             render_issue_settings_panel()
+        with tab_doc:
+            render_issue_doc_panel()
+        with tab_publish:
+            render_publish_panel()
     else:
         render_submission_form()
 

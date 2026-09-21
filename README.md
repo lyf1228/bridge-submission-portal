@@ -10,7 +10,9 @@
 
 送出的每一筆投稿會**同時**存到 4 個地方（見下方〈資料流向〉），
 編輯不必守著網站，投稿一進來就會收到 email，也已在背景自動跑完一次 **AI 智慧校對**
-（模組二，投稿者不會看到這個過程）。
+（模組二，投稿者不會看到這個過程）。編輯後台還能設定本期期別、上傳賽程表等補充資料
+（模組三），**一鍵把本期核定稿件生成一份排版好的 Google 文件**（模組四），
+再**一鍵發布成公開的 3D 翻頁電子書**（模組五）。
 
 ---
 
@@ -50,7 +52,7 @@
 
 1. 開同一個網址，左側欄點「🔐 編輯後台登入」。
 2. 輸入帳號密碼（設定在 secrets 的 `[app]`，見〈部署資訊〉）。
-3. 登入後畫面分三個頁籤：
+3. 登入後畫面分五個頁籤：
 
    **📋 投稿總覽**
    - 左側欄顯示 Google Drive／Sheets／通知信／AI 校對四個管道的連線狀態
@@ -75,6 +77,22 @@
      存到同一個 Drive 資料夾下的 `【期刊補充資料】<年><季>` 子資料夾（同一期的補充資料會累積在
      同一個資料夾），並記錄到 Google Sheets 的「補充資料」分頁
    - 下方列表可依年份／季別篩選已上傳的補充資料，點連結開啟 Drive 檔案
+
+   **📰 生成本期文件**（模組四）
+   - 選「單欄」或「雙欄」排版
+   - 上方會預覽本期（依「期刊期別與補充資料」設定的期別）會收錄哪些投稿，依建議分類自動歸入
+     【焦點快訊】【橋海漫遊】【橋藝教室】【橋訊公告】【讀者心得】五節；每篇優先使用 **AI 校對定稿**
+     （沒校對過的用原文）；補充資料裡的活動花絮照片／臨時插圖會嵌成圖片、賽程表／公告公文附上連結，
+     都併入【橋訊公告】
+   - 按「🚀 產生本期 Google 文件」，系統會請你自己部署的 Apps Script 建立一份 **Google 文件**
+     （不是本機 Word 檔）——含封面、目錄、分節內文、圖片，存進你的 Drive；產生後可以直接點連結
+     打開繼續編輯，或用 Google 文件自己的「檔案 → 下載」存成 Word／PDF 到本機
+
+   **🚀 發布電子書**（模組五）
+   - 要先在「生成本期文件」產生過 Google 文件才能用
+   - 按「🚀 發布本期到 GitHub Pages」：把文件匯出成 PDF、連同一個自帶 3D 翻頁效果的靜態網頁
+     一起推到你另外設定的 GitHub repo，並啟用 GitHub Pages，完成後給你一個公開網址
+     （例如 `https://lyf1228.github.io/bridge-magazine-archive/2026-autumn/`）
 4. 想拿**印刷級照片原檔** → 點該篇的 Drive 資料夾連結，或去收件信箱找那封投稿通知信的附件。
 
 ---
@@ -94,6 +112,11 @@
 
 **補充資料（模組三，編輯後台手動上傳，非投稿流程）**：本機 `supplements/<年>_<季>/<時間>_<類別>/`
 ＋ Drive 同一資料夾下的 `【期刊補充資料】<年><季>`（同一期累積）＋ Google Sheets「補充資料」分頁。
+
+**模組四／五（編輯後台按鈕觸發，非投稿流程）**：
+「生成本期文件」把本期核定稿件 ＋ 補充資料，交給 Apps Script 建成一份 Google 文件
+（存進 Drive 目標資料夾下的 `【中橋季刊】<年><季>`）；「發布電子書」再把那份文件匯出成 PDF，
+連同 3D 翻頁網頁一起推到 `[github].repo` 設定的 GitHub repo 並啟用 GitHub Pages。
 
 > ⚠️ **部署到 Streamlit Cloud 時，第 1 項（本機）會在容器重啟後消失。**
 > 所以雲端版務必至少設定 `[drive]` 或 `[email]`，投稿檔案才會安全保存。
@@ -120,6 +143,7 @@
 | Apps Script 專案 | 「中橋季刊投稿－Drive 收檔」（script.google.com，執行身分＝擁有者） |
 | 投稿通知信收件人 | `lyf1228@gmail.com`、`shon.yang@gmail.com` |
 | AI 校對 | Claude API（Anthropic），金鑰設定在 `[anthropic]`，模型預設 `claude-sonnet-5` |
+| 發行版 repo | <https://github.com/lyf1228/bridge-magazine-archive>（公開，模組五自動發布 PDF ＋ 電子書，與程式碼 repo 分開） |
 
 ---
 
@@ -153,17 +177,22 @@ streamlit run app.py
 3. 改最上面兩行：
    - `ROOT_FOLDER_ID`：目標資料夾 ID（資料夾網址 `/folders/` 後那串；已預填）
    - `TOKEN`：自訂一組通關字串（英數）
-4. 右上 **部署 → 新增部署作業 → 網頁應用程式**
+4.（**只有要用模組四「雙欄」排版才需要**，只用單欄可跳過）左側「服務」旁的 **＋** →
+   搜尋「**Google Docs API**」→ 加入
+5. 右上 **部署 → 新增部署作業 → 網頁應用程式**
    - 執行身分：**我**
    - 誰可以存取：**任何人**
    - 部署 → 授權（出現「Google 未驗證」→ 進階 → 前往…（不安全）→ 允許）
-5. 複製「網頁應用程式」網址（`…/exec` 結尾）
-6. 填 secrets：
+6. 複製「網頁應用程式」網址（`…/exec` 結尾）
+7. 填 secrets：
    ```toml
    [drive]
    token = "和 apps_script.gs 裡 TOKEN 一字不差"
    webapp_url = "剛剛複製的 …/exec 網址"
    ```
+
+> 之後若要把單欄已部署的版本升級成支援雙欄：回 Apps Script 專案做步驟 4，
+> 然後「部署 → 管理部署作業 → 編輯(鉛筆) → 版本選『新版本』→ 部署」（網址不變，不用改 secrets）。
 
 ### 設定二：Google Sheets（彙整總表）
 
@@ -221,6 +250,26 @@ streamlit run app.py
 > 莊家／防禦方、防禦信號等寫法統一）。不會更動原作者的語氣與觀點，也不會
 > 自行擴寫或大幅改寫段落結構。
 
+### 設定五：發布到 GitHub Pages（模組五）
+
+1. <https://github.com/settings/tokens> → **Generate new token (classic)**
+   - Note 隨便打（例：`bridge-magazine-publish`）
+   - 勾選 **`repo`** 範圍
+   - 產生後**立刻複製**那組 `ghp_....` 開頭的字串（關掉頁面就看不到了）
+2. 填 secrets：
+   ```toml
+   [github]
+   token = "ghp_...."
+   repo = "lyf1228/bridge-magazine-archive"   # <帳號>/<專門放發行版的 repo>
+   ```
+3. repo **不用先手動建立**——第一次按「發布本期到 GitHub Pages」時，如果這個 repo 還不存在，
+   系統會自動建立一個公開 repo 並啟用 GitHub Pages
+4. 要讓共同主編一起管理發行版（不是程式碼）：到這個 repo → **Settings → Collaborators →
+   Add people** → 輸入對方的 GitHub 帳號
+
+> 這個 repo 跟本系統程式碼所在的 `bridge-submission-portal` 是**分開的兩個 repo**，
+> 只會放每一期發布的 PDF 與電子書靜態網頁，不會動到程式碼。
+
 ### 部署到 Streamlit Community Cloud
 
 1. <https://share.streamlit.io> → GitHub 帳號登入 → **New app** → **從現有 repo 部署**
@@ -258,6 +307,11 @@ streamlit run app.py
 | 後台「AI 校對」頁籤顯示「尚未設定 Claude API 金鑰」 | secrets 沒有 `[anthropic]` 或 `api_key` 是空的／還是範本裡的假值 → 補上真正的金鑰 |
 | 某篇投稿「校對：未執行」或「校對：失敗」 | 該篇送出當下 AI 校對未設定或呼叫失敗（投稿本身不受影響）→ 在「AI 校對與審稿」選到那篇，按「🤖 立即執行 AI 校對」手動補跑 |
 | 舊試算表少了 AI 相關欄位 | 系統會在下次連線時自動把缺的欄位（AI校對狀態…）補到既有表頭後面，不用手動改表 |
+| 「生成本期文件」頁籤顯示「尚未部署最新版 apps_script.gs」或按鈕沒反應 | Apps Script 專案還是舊版程式碼 → 把最新的 `apps_script.gs` 整段重貼進 `Code.gs`，**部署 → 管理部署作業 → 編輯 → 版本選『新版本』→ 部署**（網址不變，不用改 secrets） |
+| 選「雙欄」產生的文件變成「單欄（雙欄設定失敗，已回退）」 | Apps Script 專案沒啟用「Google Docs API」進階服務 → 左側「服務」旁 ＋ → 搜尋「Google Docs API」→ 加入，重新部署新版本後再試 |
+| 「發布電子書」頁籤顯示「尚未設定 GitHub」 | secrets 沒有 `[github]` 或 `token`／`repo` 是空的 → 補上真正的 Personal Access Token（見設定五） |
+| 發布時出現「Bad credentials」或「404」 | `[github].token` 過期／打錯，或 `repo` 這個帳號沒有建立權限 → 重新產生 token（勾選 `repo` 範圍）並確認帳號正確 |
+| 發布成功但打開 GitHub Pages 網址還是舊內容 | GitHub Pages 的 CDN 快取，通常幾分鐘內會更新，重新整理或稍等即可，不是發布失敗 |
 
 ---
 
@@ -270,7 +324,8 @@ bridge-submission-portal/
 ├── gdrive.py                     # Google Drive 後端（POST 給 Apps Script）
 ├── mailer.py                     # Gmail SMTP：投稿通知信 + AI 校對定稿信（寄給編輯部）
 ├── proofreader.py                # AI 智慧校對（Claude API）＋ 修訂對照表 docx 產生
-├── apps_script.gs                # 要貼到 script.google.com 的 Drive 收檔程式
+├── github_publisher.py           # 模組五：發布 PDF ＋ 3D 翻頁電子書到 GitHub Pages（另一個發行版 repo）
+├── apps_script.gs                # 要貼到 script.google.com 的 Drive／Docs 收檔程式（含模組四的生成文件、匯出 PDF）
 ├── requirements.txt
 ├── README.md
 ├── .gitignore
