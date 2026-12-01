@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>中橋季刊 · 編輯後台</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍁</text></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700&display=swap" />
+<link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+<header class="mp-header">
+  <div class="inner">
+    <div class="grow">
+      <h1>🍁 中橋季刊 · 編輯後台</h1>
+      <div class="sub"><span class="en">BRIDGE MAGAZINE PORTAL</span> — 光陰流轉 · 季刊編採</div>
+    </div>
+    <div class="who" id="who" hidden>
+      <span id="whoName"></span>
+      <button type="button" class="btn quiet" id="logoutBtn">登出</button>
+    </div>
+  </div>
+  <div class="leaf-strip"></div>
+</header>
+
+<main>
+  <section id="loginView" hidden>
+    <div class="card" style="max-width:420px;margin:1rem auto">
+      <h3>🔐 編輯後台登入</h3>
+      <p>編輯者請在此登入，以檢視與處理所有投稿。</p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="username">帳號</label>
+          <input id="username" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="password">密碼</label>
+          <input id="password" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="note errors" id="loginError" role="alert" hidden></div>
+        <div class="actions"><button type="submit" class="btn" id="loginBtn">登入</button><a href="./">← 回投稿頁</a></div>
+      </form>
+    </div>
+  </section>
+
+  <section id="appView" hidden>
+    <div class="chips" id="chips" aria-label="各項服務狀態"></div>
+    <nav class="tabs" role="tablist" aria-label="後台功能">
+      <button type="button" class="tab" role="tab" data-tab="overview">📋 投稿總覽</button>
+      <button type="button" class="tab" role="tab" data-tab="ai">🤖 AI 校對與審稿</button>
+      <button type="button" class="tab" role="tab" data-tab="issue">🗓️ 期刊期別與補充資料</button>
+      <button type="button" class="tab" role="tab" data-tab="doc">📰 生成本期文件</button>
+      <button type="button" class="tab" role="tab" data-tab="publish">🚀 發布電子書</button>
+    </nav>
+    <div class="note errors" id="appError" role="alert" hidden></div>
+    <div id="loading" class="status-line">資料載入中…</div>
+    <section role="tabpanel" id="panel-overview" hidden></section>
+    <section role="tabpanel" id="panel-ai" hidden></section>
+    <section role="tabpanel" id="panel-issue" hidden></section>
+    <section role="tabpanel" id="panel-doc" hidden></section>
+    <section role="tabpanel" id="panel-publish" hidden></section>
+  </section>
+</main>
+
+<footer class="site">
+  中橋季刊編輯部 · Bridge Magazine Portal &nbsp;—&nbsp; Designed &amp; Developed by LuLu
+  <a href="./">投稿頁</a>
+</footer>
+
+<script src="assets/config.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/admin.js"></script>
+</body>
+</html>

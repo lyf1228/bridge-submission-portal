@@ -16,6 +16,48 @@
 
 ---
 
+## GitHub Pages 版（2026-12 起的主版本）
+
+Streamlit 免費方案閒置會睡眠、要等它醒來，所以改成**靜態網頁放 GitHub Pages**（不會睡）＋
+**Apps Script 當後端**。功能與 Streamlit 版相同，兩版共用同一份 Google 試算表與 Drive，
+搬家期間 Streamlit 版保留當備用。
+
+| | 網址 |
+|---|---|
+| 投稿頁（給橋友） | <https://lyf1228.github.io/bridge-submission-portal/> |
+| 編輯後台 | <https://lyf1228.github.io/bridge-submission-portal/admin.html> |
+
+**架構**
+
+- `docs/`：網頁（投稿表單 `index.html`、後台 `admin.html`）。Word／PDF 文字解析在瀏覽器裡做。
+- `apps_script.gs`：唯一的後端，以你的身分執行——寫試算表、存 Drive、寄 Gmail、呼叫 Claude
+  校對、建 Google 文件、推送到 GitHub。所有密碼與金鑰放在 Apps Script 的**指令碼屬性**，
+  網頁原始碼裡沒有任何密碼（repo 是公開的）。
+- AI 校對：Apps Script 對外連線約 60 秒上限，長文會自動切成約 800 字一段**平行校對**再組回。
+
+**部署／更新後端（每次 `apps_script.gs` 有改都要做）**
+
+1. <https://script.google.com/> → 專案「中橋季刊投稿－Drive 收檔」→ 把 `apps_script.gs` 整份貼進 `Code.gs`（覆蓋）
+2. 第一次搬家時才需要：新增一個指令碼檔，貼上本機 `設定指令碼屬性.local.gs`（不在 GitHub 上）→
+   上方函式選 `setupProperties` → 執行 → 授權 → 看到「已寫入 10 項」後刪掉這個檔
+3. 部署 → 管理部署作業 → 鉛筆 → 版本「建立新版本」→ 部署（網址不變，`docs/assets/config.js` 不用改）
+
+**本機預覽與測試**（不碰真實資料，用記憶體模擬 Google 服務）
+
+```bash
+node tests/test_backend.js
+```
+
+```bash
+node tests/mock_server.js
+```
+
+後者開在 <http://localhost:8790/>，後台帳密 `editor` / `demo`，資料全部是假的。
+
+> 以下各節是 Streamlit 版的說明，資料流向與五個模組的操作方式兩版相同。
+
+---
+
 ## 目錄
 
 1. [投稿者怎麼用](#投稿者怎麼用)
@@ -319,13 +361,19 @@ streamlit run app.py
 
 ```
 bridge-submission-portal/
-├── app.py                        # 主程式：表單 + 後台（投稿總覽／AI校對／期別與補充資料）+ 檔案解析 + 秋日紅楓 CSS + 各季主題色
+├── docs/                         # GitHub Pages 版網頁（主版本）
+│   ├── index.html                #   讀者投稿表單
+│   ├── admin.html                #   編輯後台（五個頁籤）
+│   └── assets/                   #   style.css、config.js（Apps Script 網址）、common.js、form.js、admin.js
+├── apps_script.gs                # 後端：GitHub Pages 版全部功能 ＋ 舊 Streamlit 版的上傳／create_doc／export_pdf
+├── 設定指令碼屬性.local.gs        # 一次性把密碼金鑰寫進 Apps Script（不進 Git）
+├── tests/                        # node tests/test_backend.js；node tests/mock_server.js（本機預覽）
+├── app.py                        # Streamlit 版（備用）：表單 + 後台 + 檔案解析 + 秋日紅楓 CSS + 各季主題色
 ├── storage.py                    # Google Sheets 後端（gspread；投稿／設定／補充資料 三個分頁）
 ├── gdrive.py                     # Google Drive 後端（POST 給 Apps Script）
 ├── mailer.py                     # Gmail SMTP：投稿通知信 + AI 校對定稿信（寄給編輯部）
 ├── proofreader.py                # AI 智慧校對（Claude API）＋ 修訂對照表 docx 產生
 ├── github_publisher.py           # 模組五：發布 PDF ＋ 3D 翻頁電子書到 GitHub Pages（另一個發行版 repo）
-├── apps_script.gs                # 要貼到 script.google.com 的 Drive／Docs 收檔程式（含模組四的生成文件、匯出 PDF）
 ├── requirements.txt
 ├── README.md
 ├── .gitignore

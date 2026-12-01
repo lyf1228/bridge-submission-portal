@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>中橋季刊 · 線上投稿</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍁</text></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700&display=swap" />
+<link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+<header class="mp-header">
+  <div class="inner">
+    <div class="grow">
+      <h1>🍁 中橋季刊 · 線上投稿與審稿系統</h1>
+      <div class="sub"><span class="en">BRIDGE MAGAZINE PORTAL</span> — 光陰流轉 · 季刊編採</div>
+    </div>
+  </div>
+  <div class="leaf-strip"></div>
+</header>
+
+<main>
+  <section id="formView">
+    <h2 class="page-title">📮 讀者投稿表單</h2>
+    <p class="lede">歡迎橋友賜稿！請填寫以下欄位，標示 * 為必填。</p>
+
+    <form id="form" novalidate>
+      <div class="card">
+        <h3>一、投稿期別設定 *</h3>
+        <div class="row">
+          <div class="field">
+            <label for="year">西元年份 *</label>
+            <input id="year" type="number" min="2000" max="2100" step="1" required />
+          </div>
+          <div class="field">
+            <span class="label" id="seasonLabel">刊物季別 *</span>
+            <div class="choices" role="radiogroup" aria-labelledby="seasonLabel" id="seasons"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>二、投稿者基本資料 *</h3>
+        <div class="row">
+          <div class="field">
+            <label for="name">投稿者姓名 *</label>
+            <input id="name" type="text" maxlength="60" placeholder="王小明" autocomplete="name" />
+          </div>
+          <div class="field">
+            <label for="email">聯絡 Email *</label>
+            <input id="email" type="email" maxlength="200" placeholder="you@example.com" autocomplete="email" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>三、稿件基本資訊 *</h3>
+        <div class="field">
+          <label for="title">文章標題 *</label>
+          <input id="title" type="text" maxlength="200" placeholder="例：全國團體賽冠軍之路" />
+        </div>
+        <div class="field">
+          <label for="category">建議刊登單元類別 *</label>
+          <select id="category"></select>
+        </div>
+      </div>
+
+      <div class="note">
+        💡 <b>貼心提醒</b>：若您的稿件包含牌局覆盤或叫牌討論，建議先前往
+        <b>【牌局與叫牌排版工作台】</b>製作高畫質牌圖照片檔，完成後再於下方「照片上傳區」上傳插圖！
+        <div class="actions" style="margin-top:0.6rem">
+          <a class="btn brown" id="diagramLink" target="_blank" rel="noopener">🃏 前往牌局與叫牌排版工作台（另開新視窗）</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>四、文章內文 *</h3>
+        <div class="field">
+          <span class="label" id="modeLabel">內文輸入方式</span>
+          <div class="choices" role="radiogroup" aria-labelledby="modeLabel">
+            <label><input type="radio" name="mode" value="線上直接貼純文字" checked /> 線上直接貼純文字</label>
+            <label><input type="radio" name="mode" value="上傳文件檔（DOCX / PDF）" /> 上傳文件檔（DOCX / PDF）</label>
+          </div>
+        </div>
+        <div class="field" id="docBlock" hidden>
+          <label for="docFile">上傳文章檔（.docx / .pdf / .txt）</label>
+          <input id="docFile" type="file" accept=".docx,.pdf,.txt" />
+          <div id="docStatus" class="status-line" aria-live="polite"></div>
+          <div class="actions"><button type="button" class="btn quiet" id="useParsed" hidden>↩️ 以解析結果覆寫下方編輯框</button></div>
+        </div>
+        <div class="field">
+          <label for="content">文章純文字內容（可預覽與微調）*</label>
+          <textarea id="content" rows="12"></textarea>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>五、活動／牌局照片上傳與圖說</h3>
+        <div class="field">
+          <label for="photos">上傳照片（可多張，PNG / JPG / JPEG，每張 25 MB 以內）</label>
+          <input id="photos" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" multiple />
+        </div>
+        <div class="photo-list" id="photoList"></div>
+      </div>
+
+      <div class="note errors" id="errors" role="alert" hidden></div>
+      <button type="submit" class="btn wide" id="submitBtn">🍁 送出投稿</button>
+      <div class="status-line" id="progress" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <section id="receiptView" hidden>
+    <div class="receipt">
+      <h3>🍁 投稿成功 · 感謝賜稿 🍁</h3>
+      <p id="receiptIssue"><b></b></p>
+      <p id="receiptLine1"></p>
+      <p id="receiptLine2"></p>
+      <p id="receiptTime"></p>
+      <p id="receiptRoutes"></p>
+      <p>編輯部將於審稿後與您聯繫。願橋藝與文字，皆如秋楓般溫潤動人。</p>
+    </div>
+    <div class="actions"><button type="button" class="btn quiet" id="againBtn">再投一篇</button></div>
+  </section>
+</main>
+
+<footer class="site">
+  中橋季刊編輯部 · Bridge Magazine Portal &nbsp;—&nbsp; Designed &amp; Developed by LuLu
+  <a href="admin.html">編輯後台</a>
+</footer>
+
+<script src="assets/config.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/form.js"></script>
+</body>
+</html>
